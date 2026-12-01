@@ -1,0 +1,403 @@
+<title>세이프 블록 시뮬레이터</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: 공모전 심사위원이 보는 기술 데모, 차분하고 정확하게
+   IDEA 공사현장 안전 표지판 + 도시통합운영센터 관제 화면
+   PICTURE 가상 생활권 지도 위에서 공사차량(주황)과 어린이(파랑) 흐름이 겹치는 구간이 붉게 달아오름
+   COLOUR 흰 바탕, 아스팔트 잉크, 안전 주황 #f27a00, 통학 파랑 #1764d6, 위험 빨강 #d9302c
+   TYPE IBM Plex Sans KR 700 / 400
+   LAYOUT 노트북: 지도 62% + 오른쪽 조작·지표 패널 / 폰: 제목, 지도, 조작, 지표 순 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121416);--ink:light-dark(#16181b,#eceef0);--sub:light-dark(#5b6168,#a3a9b0);--line:light-dark(#dfe2e6,#30343a);--panel:light-dark(#f5f6f7,#1b1e21);--road:light-dark(#c9cdd2,#3a3f45);--res:light-dark(#e3ebe2,#26322a);--lot:light-dark(#f4f4f2,#1d1f21);--school:light-dark(#dbe7fb,#1d2b44);--park:light-dark(#d4ecd2,#1f3a22);--truck:#f27a00;--kid:light-dark(#1764d6,#5b9bff);--hot:#d9302c;--con:light-dark(#ffe9b3,#4a3a12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(20px,3vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.08;letter-spacing:-.02em;margin:0 0 6px}
+h2{font-size:24px;line-height:1.2;letter-spacing:-.01em;margin:0 0 12px}
+.lede{color:var(--sub);margin:0;max-width:62ch}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end;margin-bottom:16px}
+.badge{font-size:13px;border:1px solid var(--line);border-radius:6px;padding:4px 10px;color:var(--sub);white-space:nowrap}
+.main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px}
+.fig{position:relative;min-height:420px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.mapcol{display:flex;flex-direction:column}
+.mapcol .fig{flex:1}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--sub);margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.side{display:flex;flex-direction:column;gap:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.ctl{display:grid;gap:4px;margin-bottom:12px}
+.ctl label{font-size:14px;display:flex;justify-content:space-between;gap:8px}
+.ctl b{font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--truck);height:28px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-size:15px;padding:10px;border:0;background:transparent;color:var(--ink);cursor:pointer;min-height:44px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.row2{display:flex;gap:8px;margin-top:10px}
+.btn{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:40px}
+.btn:hover{border-color:var(--sub)}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kpi{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kpi span{display:block;font-size:13px;color:var(--sub)}
+.kpi strong{font-size:clamp(22px,2.4vw,28px);line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi em{font-style:normal;font-size:13px;color:var(--sub);display:block}
+.good{color:#1f8a4c}
+.recs{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:14px}
+.recs li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start}
+.tag{font-size:12px;font-weight:600;border-radius:4px;padding:2px 6px;white-space:nowrap;color:#fff}
+.t-time{background:var(--truck)}.t-route{background:#8a5a00}.t-kid{background:var(--kid)}.t-pole{background:var(--hot)}
+.muted{color:var(--sub);font-size:14px}
+.chart{position:relative;height:220px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.arch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;position:relative}
+.col h3{font-size:16px;margin:0 0 8px;padding-bottom:6px;border-bottom:3px solid var(--ink)}
+.col ul{margin:0;padding-left:18px;font-size:14px}
+.col li{margin-bottom:4px}
+.col{position:relative}
+.col:not(:last-child)::after{content:"→";position:absolute;right:-22px;top:0;font-size:20px;color:var(--sub)}
+.c-ai h3{border-color:var(--truck)}.c-act h3{border-color:var(--hot)}.c-user h3{border-color:var(--kid)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.steps li{counter-increment:s;border-top:3px solid var(--line);padding-top:8px;font-size:14px}
+.steps li::before{content:counter(s);display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-weight:700;font-size:13px;margin-bottom:6px}
+.steps b{display:block;font-size:15px}
+.note{font-size:14px;color:var(--sub);border-left:3px solid var(--line);padding-left:12px;max-width:80ch}
+.apps{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:28px;align-items:start}
+.phone{background:#111;border-radius:36px;padding:10px}
+.screen{background:#fff;color:#16181b;border-radius:28px;overflow:hidden;font-size:14px;min-height:560px;display:flex;flex-direction:column}
+.sbar{display:flex;justify-content:space-between;padding:10px 20px 4px;font-size:12px;font-weight:600}
+.apph{padding:6px 16px 10px;border-bottom:1px solid #e6e8eb}
+.apph b{font-size:17px;display:block}
+.apph span{color:#5b6168;font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px 0}
+.chips button{font:inherit;font-size:13px;border:1px solid #d5d8dc;background:#fff;color:#16181b;border-radius:999px;padding:5px 11px;cursor:pointer;min-height:32px}
+.chips button[aria-pressed=true]{background:#16181b;color:#fff;border-color:#16181b}
+.alert{margin:12px 16px 0;border-radius:14px;padding:12px 14px;background:#fff4e5;border:1px solid #ffd59e}
+.alert.ok{background:#e9f6ee;border-color:#b5e0c4}
+.alert b{display:block;font-size:15px;margin-bottom:2px}
+.mini{margin:12px 16px 0;height:170px;border:1px solid #e6e8eb;border-radius:12px;position:relative}
+.mini svg{position:absolute;inset:0;width:100%;height:100%}
+.mleg{display:flex;gap:12px;padding:6px 16px 0;font-size:12px;color:#5b6168}
+.mleg i{display:inline-block;width:14px;height:3px;vertical-align:3px;margin-right:4px}
+.appfoot{margin-top:auto;padding:12px 16px 16px;font-size:13px;color:#5b6168}
+.tablet{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
+.tablet .apph{border-color:var(--line);background:var(--panel)}
+.tablet .apph span{color:var(--sub)}
+.tlist{list-style:none;margin:0;padding:0}
+.tlist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:14px}
+.tlist li:first-child{border-top:0}
+.tlist small{display:block;color:var(--sub);font-size:13px}
+.acc{font:inherit;font-size:13px;border-radius:8px;padding:6px 12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap;min-height:36px}
+.acc[aria-pressed=true]{background:#1f8a4c;border-color:#1f8a4c;color:#fff}
+@media(max-width:760px){.apps{grid-template-columns:minmax(0,1fr)}.phone{max-width:320px;margin:0 auto;width:100%}}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}.fig{min-height:min(78vw,460px)}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.arch{grid-template-columns:repeat(2,minmax(0,1fr))}.col:not(:last-child)::after{display:none}}
+@media(max-width:600px){.top{grid-template-columns:minmax(0,1fr)}.steps,.arch{grid-template-columns:minmax(0,1fr)}.fig{min-height:92vw}}
+</style>
+
+<section class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>세이프 블록: 공정표가 아이들의 길을 바꾸는 도시</h1>
+      <p class="lede">세종 5-1생활권처럼 블록별 순차 입주와 공사가 겹치는 신도시에서, 공사 공정과 등하교 흐름을 하루 전에 겹쳐 보고 위험 구간을 미리 피하는 AI 서비스의 개념 시뮬레이션입니다.</p>
+    </div>
+    <span class="badge">가상 배치·가상 데이터</span>
+  </div>
+  <div class="main">
+    <div class="mapcol">
+      <div class="fig" id="mapBox"><canvas id="map" aria-label="가상 생활권 지도 위 공사차량과 어린이 이동 흐름"></canvas></div>
+      <div class="legend">
+        <span><i style="background:var(--truck)"></i>공사차량</span>
+        <span><i style="background:var(--kid);border-radius:50%"></i>등하교 어린이</span>
+        <span><i style="background:var(--hot)"></i>동선 겹침(위험)</span>
+        <span><i style="background:var(--con)"></i>공사 중 블록</span>
+        <span><i style="background:var(--res)"></i>입주 블록</span>
+        <span><i style="background:var(--school)"></i>학교·유치원</span>
+      </div>
+    </div>
+    <div class="side">
+      <div class="box">
+        <div class="seg" role="group" aria-label="운영 방식">
+          <button id="mBase" aria-pressed="false">기존 방식</button>
+          <button id="mAi" aria-pressed="true">세이프 블록 AI</button>
+        </div>
+        <div class="ctl" style="margin-top:14px">
+          <label for="hour">시각 <b id="hourV"></b></label>
+          <input type="range" id="hour" min="0" max="11" step="1" value="1">
+        </div>
+        <div class="ctl">
+          <label for="week">공정 진행 주차 <b id="weekV"></b></label>
+          <input type="range" id="week" min="1" max="24" step="1" value="6">
+        </div>
+        <div class="row2"><button class="btn" id="play">▶ 하루 자동 재생</button><button class="btn" id="reset">처음 상태로</button></div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><span>하루 동선 겹침 지수</span><strong id="kExp"></strong><em id="kExpS"></em></div>
+        <div class="kpi"><span>고위험 구간·시간</span><strong id="kHot"></strong><em id="kHotS"></em></div>
+        <div class="kpi"><span>어린이 통학 우회</span><strong id="kDet"></strong><em>등하교 1회 평균</em></div>
+        <div class="kpi"><span>반입 시간 조정</span><strong id="kShift"></strong><em>공사차량 운행 중</em></div>
+      </div>
+      <div class="box">
+        <h2 style="font-size:17px;margin-bottom:10px" id="recTitle">AI 권고 (이 시각)</h2>
+        <ul class="recs" id="recs"></ul>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 id="chartTitle">시간대별 동선 겹침</h2>
+  <div class="chart" id="chartBox"><svg id="chart" role="img" aria-label="시간대별 동선 겹침 지수 비교"></svg></div>
+  <div class="legend"><span><i style="background:var(--road)"></i>기존 방식</span><span><i style="background:var(--truck)"></i>세이프 블록 AI</span></div>
+</div></section>
+
+<section class="band" id="apps" style="padding-top:0"><div class="wrap">
+  <h2>전날 저녁, 보호자와 공사 현장이 받는 안내</h2>
+  <p class="muted" style="margin:-4px 0 16px">위에서 선택한 공정 주차의 다음 날 08시 예측으로 만든 화면입니다. 우리 집 블록을 바꿔 보세요.</p>
+  <div class="apps">
+    <div class="phone"><div class="screen">
+      <div class="sbar"><span>19:30</span><span>5G</span></div>
+      <div class="apph"><b>세이프 블록</b><span>내일 등굣길 안내 · 우리 집 블록</span></div>
+      <div class="chips" id="chips"></div>
+      <div class="alert" id="alert"></div>
+      <div class="mini" id="miniBox"><svg id="mini" role="img" aria-label="평소 통학로와 추천 통학로"></svg></div>
+      <div class="mleg"><span><i style="background:#d9302c"></i>평소 경로</span><span><i style="background:#1764d6"></i>추천 경로</span><span><i style="background:#f27a00"></i>공사차량</span></div>
+      <div class="appfoot">등교 시간 위험 구간에는 스마트폴 경고등이 함께 켜집니다.</div>
+    </div></div>
+    <div class="tablet">
+      <div class="apph"><b>현장 관리자 화면 · 내일 반입 시간창 권고</b><span>도시통합운영센터 발송 · 수용 여부를 회신하면 위험지도에 반영됩니다</span></div>
+      <ul class="tlist" id="tlist"></ul>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+  <h2>서비스 구조: 도시 데이터가 하루 전 예측을 거쳐 현장 조치로 이어집니다</h2>
+  <div class="arch">
+    <div class="col"><h3>① 도시 데이터</h3><ul><li>건축 인허가·공사 공정표</li><li>공사차량 반입계획·출입 기록</li><li>스마트폴·CCTV 엣지 영상(차량·보행자 수)</li><li>학교·유치원 위치, 등하교 시간</li><li>블록별 입주 현황, 날씨·일몰</li></ul></div>
+    <div class="col c-ai"><h3>② 디지털트윈·AI 예측</h3><ul><li>공정 → 공사차량 통행량 예측</li><li>입주·학사 일정 → 보행 수요 예측</li><li>시간대·도로 구간별 동선 겹침 위험지도</li><li>위험을 낮추는 반입 시간·경로 최적화</li></ul></div>
+    <div class="col c-act"><h3>③ 현장 조치</h3><ul><li>현장에 반입 시간창·우회 경로 권고</li><li>보호자 앱 '오늘의 안전 통학길'</li><li>스마트폴 바닥 경고등·운전자 단말 경보</li><li>임시 보행로·교통안전 인력 배치 제안</li></ul></div>
+    <div class="col c-user"><h3>④ 이용자·환류</h3><ul><li>보호자·어린이: 안전 경로 안내</li><li>공사 현장: 권고 수용 여부 회신</li><li>도시통합운영센터: 위험지도 관제</li><li>실제 통행·근접 사례로 모델 재학습</li></ul></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>하루 시나리오: 전날 저녁 예측에서 다음 날 등굣길 경고까지</h2>
+  <ol class="steps">
+    <li><b>전날 예측</b>골조 공정의 레미콘 타설 일정으로 다음 날 08시 학교 앞 구간에 공사차량이 몰릴 것을 예측</li>
+    <li><b>반입 조정</b>운영센터가 현장에 반입을 09시 이후로, 학교 앞을 피하는 경로로 권고</li>
+    <li><b>보호자 안내</b>앱에 '내일 ○○로 공사차량 증가, 2분 우회 통학로 추천' 알림</li>
+    <li><b>현장 경고</b>등교 시간 공사차량이 다가오면 스마트폴이 어린이를 감지해 바닥 경고등과 운전자 경보 작동</li>
+    <li><b>환류</b>실제 통행량과 근접 사례를 모델에 반영하고, 공정이 바뀌면 위험지도를 자동 갱신</li>
+  </ol>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <p class="note">시뮬레이션 가정: 6×4 블록 가상 생활권(실제 지형·학교명과 무관), 입주 블록당 등하교 어린이 30명과 인근 유치원생 8명, 공정별 공사차량 토공 시간당 5대·골조 9대·마감 3대(왕복). 공사차량은 간선·집산도로를 우선 이용하고 우회는 2구간까지만 허용합니다. 골조 공정은 레미콘 타설 연속성 때문에 반입의 50%만, 토공은 80%만 시간을 옮길 수 있다고 가정했습니다. 겹침 지수는 같은 시간 같은 도로 구간(교차로 횡단은 0.6배)의 공사차량 통행 × 어린이 통행 ÷ 100의 합입니다. 스마트폴 경고 효과(겹침 40% 감소)는 설명용 가정값이며, 실증에서는 실제 공정·통행 데이터로 계수를 보정합니다.</p>
+</div></section>
+
+<script>
+{
+/*SIM-START*/
+const NX=7,NY=5,BXN=6,BYN=4,NN=NX*NY;
+const HOURS=[7,8,9,10,11,12,13,14,15,16,17,18];
+const TRUCK_PROF=[0.8,1,1,1,0.9,0.2,0.9,1,1,0.9,0.6,0];
+const PED_PROF=[0.15,1,0.05,0.02,0.02,0.05,0.25,0.45,0.6,0.25,0.1,0.04];
+const PEAK_TH=0.4,KIDS=30,KINDER=8,POLE_EFFECT=0.6,CROSS=0.6,HOT_TH=4,MIN_PER_EDGE=2.25,MINOR_COST=2.5;
+const PHASES=[{n:'토공',from:0,to:4,rate:5,shift:.8},{n:'골조',from:4,to:12,rate:9,shift:.5},{n:'마감',from:12,to:18,rate:3,shift:1}];
+const GATES={D1:[3,1],E1:[4,1],F1:[5,1],D2:[3,2],F2:[5,2],A3:[1,3],F3:[5,3],B4:[2,3],C4:[2,3],F4:[6,3]};
+const SGATE={C2:[2,2],E3:[4,3],B3:[1,3]};
+const ENTRIES=[[0,2,'서쪽 간선도로'],[6,2,'동쪽 간선도로'],[3,4,'남쪽 간선도로']];
+const DEF={A1:'res',B1:'res',C1:'res',D1:['con',-6],E1:['con',2],F1:['con',-14],
+A2:'res',B2:'res',C2:'school',D2:['con',-2],E2:'park',F2:['con',6],
+A3:['con',-10],B3:'kinder',C3:'res',D3:'res',E3:'school',F3:['con',10],
+A4:'res',B4:['con',0],C4:['con',-4],D4:'res',E4:'res',F4:['con',14]};
+const NAMES={C2:'가람초',E3:'누리초',B3:'별빛유치원',E2:'근린공원'};
+const COLS='ABCDEF';
+const bkey=(bx,by)=>COLS[bx]+(by+1);
+const nid=(i,j)=>j*NX+i;
+const nxy=n=>[n%NX,Math.floor(n/NX)];
+const EDGES=[];const ADJ=Array.from({length:NN},()=>[]);
+for(let j=0;j<NY;j++)for(let i=0;i<NX;i++){
+  if(i<NX-1){ADJ[nid(i,j)].push([nid(i+1,j),EDGES.length]);ADJ[nid(i+1,j)].push([nid(i,j),EDGES.length]);EDGES.push([nid(i,j),nid(i+1,j)]);}
+  if(j<NY-1){ADJ[nid(i,j)].push([nid(i,j+1),EDGES.length]);ADJ[nid(i,j+1)].push([nid(i,j),EDGES.length]);EDGES.push([nid(i,j),nid(i,j+1)]);}
+}
+const NE=EDGES.length;
+const MAJOR=EDGES.map(([a,b])=>{const[i,j]=nxy(a),[i2,j2]=nxy(b);return j===j2?j===2:(i===3||i===0||i===6);});
+function blocksAt(i,j){const r=[];for(const[bx,by]of[[i-1,j-1],[i,j-1],[i-1,j],[i,j]])if(bx>=0&&by>=0&&bx<BXN&&by<BYN)r.push(bkey(bx,by));return r;}
+function elName(x){if(x>=NE){const[i,j]=nxy(x-NE),bs=blocksAt(i,j);return bs.length>1?bs[0]+'·'+bs[bs.length-1]+' 교차로':bs[0]+' 모퉁이';}
+  const[a,b]=EDGES[x];const[i,j]=nxy(a),[,j2]=nxy(b);let bs=[];
+  if(j===j2){if(j>0)bs.push(bkey(i,j-1));if(j<NY-1)bs.push(bkey(i,j));}else{if(i>0)bs.push(bkey(i-1,j));if(i<NX-1)bs.push(bkey(i,j));}
+  return bs.length===2?bs[0]+'·'+bs[1]+' 사이 도로':bs[0]+' 옆 외곽도로';}
+function blockState(k,w){const d=DEF[k];if(typeof d==='string')return{kind:d};const t=w-d[1];
+  if(t<0)return{kind:'lot',t};const p=PHASES.find(p=>t>=p.from&&t<p.to);
+  if(p)return{kind:'con',phase:p.n,rate:p.rate,shift:p.shift,t};return{kind:'res',fresh:true};}
+function corners(bx,by){return[nid(bx,by),nid(bx+1,by),nid(bx,by+1),nid(bx+1,by+1)];}
+function dijkstra(s,t,w){const d=new Float64Array(NN).fill(Infinity),pv=new Int32Array(NN).fill(-1),pe=new Int32Array(NN).fill(-1),done=new Uint8Array(NN);d[s]=0;
+  for(;;){let u=-1,bd=Infinity;for(let k=0;k<NN;k++)if(!done[k]&&d[k]<bd){bd=d[k];u=k;}if(u<0||u===t)break;done[u]=1;
+    for(const[v,e]of ADJ[u]){const nd=d[u]+w(e,v);if(nd<d[v]-1e-9){d[v]=nd;pv[v]=u;pe[v]=e;}}}
+  const nodes=[t],edges=[];let c=t;while(c!==s){edges.push(pe[c]);c=pv[c];nodes.push(c);}return{nodes:nodes.reverse(),edges:edges.reverse()};}
+const PED_W=()=>1,TRUCK_W=e=>MAJOR[e]?1:MINOR_COST;
+const elems=p=>[...p.edges,...p.nodes.map(n=>n+NE)];
+function demand(w){
+  const peds=[],trucks=[];const dests=[['C2',2,1],['E3',4,2]];
+  for(const k of Object.keys(DEF)){const bx=COLS.indexOf(k[0]),by=+k[1]-1,st=blockState(k,w);
+    if(st.kind==='res'){
+      let best=null,bd=1e9;for(const d of dests){const dd=Math.abs(d[1]-bx)+Math.abs(d[2]-by);if(dd<bd){bd=dd;best=d;}}
+      const o=corners(bx,by)[(bx*3+by)%4];
+      const add=(dk,cnt)=>{const t=nid(...SGATE[dk]);peds.push({from:k,to:dk,o,t,cnt,base:dijkstra(o,t,PED_W)});};
+      add(best[0],KIDS);if(Math.abs(1-bx)+Math.abs(2-by)<=2)add('B3',KINDER);}
+    if(st.kind==='con'){const[gx,gy]=GATES[k];let en=ENTRIES[0],bd=1e9;for(const x of ENTRIES){const d=Math.abs(x[0]-gx)+Math.abs(x[1]-gy);if(d<bd){bd=d;en=x;}}
+      const g=nid(gx,gy),s=nid(en[0],en[1]);trucks.push({site:k,phase:st.phase,rate:st.rate,shift:st.shift,s,g,entry:en[2],base:dijkstra(s,g,TRUCK_W)});}
+  }
+  return{peds,trucks};}
+function shiftTarget(hi){let best=hi,bs=1e9;for(let k=0;k<HOURS.length;k++){if(PED_PROF[k]>=PEAK_TH||TRUCK_PROF[k]===0)continue;const sc=PED_PROF[k]+0.1*Math.abs(k-hi);if(sc<bs){bs=sc;best=k;}}return best;}
+const arrMax=A=>Math.max(1e-9,...A.map(a=>Math.max(...a)));
+function simulate(w,ai){
+  const {peds,trucks}=demand(w),H=HOURS.length,M=NE+NN;
+  const P0=HOURS.map(()=>new Float64Array(M));
+  peds.forEach(p=>HOURS.forEach((_,h)=>elems(p.base).forEach(x=>P0[h][x]+=p.cnt*PED_PROF[h])));
+  const T=HOURS.map(()=>new Float64Array(M)),P=HOURS.map(()=>new Float64Array(M));
+  const tr=[],pr=[],recs=HOURS.map(()=>[]);let shifted=0,total=0;
+  const maxPe=arrMax(P0.map(a=>a.slice(0,NE))),maxPn=arrMax(P0.map(a=>a.slice(NE)));
+  const route=(t,h)=>{const alt=dijkstra(t.s,t.g,(e,v)=>TRUCK_W(e)+4*P0[h][e]/maxPe+2*P0[h][v+NE]/maxPn);return alt.edges.length<=t.base.edges.length+2?alt:t.base;};
+  const put=(t,h,trips,path)=>{elems(path).forEach(x=>T[h][x]+=trips*2);tr.push({h,path,trips,site:t.site});};
+  const same=(a,b)=>a.edges.length===b.edges.length&&a.edges.every((e,i)=>e===b.edges[i]);
+  for(const t of trucks){for(let h=0;h<H;h++){let trips=t.rate*TRUCK_PROF[h];if(!trips)continue;total+=trips;
+      if(!ai){put(t,h,trips,t.base);continue;}
+      const baseExp=elems(t.base).reduce((s,x)=>s+P0[h][x],0);
+      if(PED_PROF[h]>=PEAK_TH&&baseExp>0){const mv=trips*t.shift,hh=shiftTarget(h);shifted+=mv;trips-=mv;
+        recs[h].push({tag:'time',txt:`${t.site} 현장(${t.phase}) 반입 ${Math.round(mv*2)}회 → ${HOURS[hh]}시로 조정`+(trips>0?` · 타설 연속성으로 ${Math.round(trips*2)}회 유지`:'')});
+        put(t,hh,mv,route(t,hh));}
+      if(trips>0){const path=route(t,h);if(!same(path,t.base))recs[h].push({tag:'route',txt:`${t.site} 현장 차량 통학로 회피 경로`+(path.edges.length>t.base.edges.length?` (+${path.edges.length-t.base.edges.length}구간)`:'')});put(t,h,trips,path);}}}
+  const maxTe=arrMax(T.map(a=>a.slice(0,NE))),maxTn=arrMax(T.map(a=>a.slice(NE)));let detSum=0,detCnt=0;
+  for(const p of peds){for(let h=0;h<H;h++){const c=p.cnt*PED_PROF[h];if(c<=0)continue;let path=p.base;
+      if(ai&&T[h].some(v=>v>0)){const alt=dijkstra(p.o,p.t,(e,v)=>1+6*T[h][e]/maxTe+4*T[h][v+NE]/maxTn);if(alt.edges.length<=p.base.edges.length+2)path=alt;
+        if(path.edges.length>p.base.edges.length&&c>=KIDS*0.2)recs[h].push({tag:'kid',txt:`${p.from} → ${NAMES[p.to]} 통학로 우회 안내 (+${Math.round((path.edges.length-p.base.edges.length)*MIN_PER_EDGE)}분)`});}
+      if(PED_PROF[h]>=PEAK_TH){detSum+=c*(path.edges.length-p.base.edges.length)*MIN_PER_EDGE;detCnt+=c;}
+      elems(path).forEach(x=>P[h][x]+=c);pr.push({h,path,c,to:p.to});}}
+  const X=HOURS.map((_,h)=>Array.from({length:M},(_,x)=>T[h][x]*P[h][x]/100*(x>=NE?CROSS:1)));
+  const poles=[];
+  if(ai){const day=Array.from({length:M},(_,x)=>X.reduce((s,a)=>s+a[x],0));
+    day.map((v,x)=>[v,x]).filter(q=>q[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,3).forEach(([,x])=>{poles.push(x);X.forEach(a=>a[x]*=POLE_EFFECT);});
+    for(let h=0;h<H;h++)poles.forEach(x=>{if(T[h][x]>0&&P[h][x]>0)recs[h].push({tag:'pole',txt:`스마트폴 경고 가동: ${elName(x)}`});});}
+  const hourExp=X.map(a=>a.reduce((s,v)=>s+v,0));
+  const hot=X.reduce((s,a)=>s+a.filter(v=>v>=HOT_TH).length,0);
+  return{T,P,X,tr,pr,poles,recs,hourExp,dayExp:hourExp.reduce((s,v)=>s+v,0),hot,det:detCnt?detSum/detCnt:0,shiftPct:total?shifted/total*100:0,trucks,peds};}
+/*SIM-END*/
+
+const $=id=>document.getElementById(id);
+const state={week:6,hour:1,ai:true,playing:false};
+let simB,simA,cur;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function recompute(){simB=simulate(state.week,false);simA=simulate(state.week,true);cur=state.ai?simA:simB;}
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+function css(v){probe.style.color=`var(${v})`;return getComputedStyle(probe).color;}
+const cv=$('map'),box=$('mapBox');let W=0,Hh=0,geo=null;
+function resize(){const r=box.getBoundingClientRect(),dpr=devicePixelRatio||1;W=r.width;Hh=r.height;cv.width=W*dpr;cv.height=Hh*dpr;cv.getContext('2d').setTransform(dpr,0,0,dpr,0,0);
+  const m=34,cell=Math.min((W-2*m)/BXN,(Hh-2*m)/BYN);geo={cell,x0:(W-cell*BXN)/2,y0:(Hh-cell*BYN)/2,rw:Math.max(6,cell*.13)};}
+const npos=n=>{const[i,j]=nxy(n);return[geo.x0+i*geo.cell,geo.y0+j*geo.cell];};
+function along(path,f){const ns=path.nodes;if(ns.length<2)return npos(ns[0]);const L=ns.length-1,x=f*L,k=Math.min(L-1,Math.floor(x)),r=x-k;const a=npos(ns[k]),b=npos(ns[k+1]);return[a[0]+(b[0]-a[0])*r,a[1]+(b[1]-a[1])*r];}
+let hatch=null;
+function draw(time){
+  if(!geo)return;const c=cv.getContext('2d'),{cell,x0,y0,rw}=geo,h=state.hour;
+  const col={bg:css('--bg'),ink:css('--ink'),sub:css('--sub'),road:css('--road'),res:css('--res'),lot:css('--lot'),school:css('--school'),park:css('--park'),con:css('--con'),truck:'#f27a00',kid:css('--kid'),hot:'#d9302c',line:css('--line')};
+  c.clearRect(0,0,W,Hh);c.fillStyle=col.bg;c.fillRect(0,0,W,Hh);
+  c.lineCap='round';c.strokeStyle=col.road;c.lineWidth=rw;
+  EDGES.forEach(([a,b])=>{const p=npos(a),q=npos(b);c.beginPath();c.moveTo(...p);c.lineTo(...q);c.stroke();});
+  const maxX=Math.max(1,...simB.X.map(a=>Math.max(...a)));
+  cur.X[h].forEach((v,x)=>{if(v<=0.05)return;const k=Math.min(1,v/maxX);c.globalAlpha=Math.min(1,.25+.75*k);c.strokeStyle=c.fillStyle=col.hot;
+    if(x<NE){const[a,b]=EDGES[x],p=npos(a),q=npos(b);c.lineWidth=rw*(0.7+1.3*k);c.beginPath();c.moveTo(...p);c.lineTo(...q);c.stroke();}
+    else{const[px,py]=npos(x-NE);c.beginPath();c.arc(px,py,rw*(0.7+0.9*k),0,7);c.fill();}});
+  c.globalAlpha=1;
+  const pad=rw*.75,fs=Math.max(11,Math.min(14,cell*.13));
+  for(let by=0;by<BYN;by++)for(let bx=0;bx<BXN;bx++){const k=bkey(bx,by),st=blockState(k,state.week);
+    const x=x0+bx*cell+pad,y=y0+by*cell+pad,s=cell-2*pad;
+    const fill={res:col.res,lot:col.lot,school:col.school,kinder:col.school,park:col.park,con:col.con}[st.kind];
+    c.fillStyle=fill;c.beginPath();c.roundRect(x,y,s,s,4);c.fill();
+    if(st.kind==='con'){c.save();c.clip();c.strokeStyle='rgba(242,122,0,.35)';c.lineWidth=3;for(let d=-s;d<s;d+=12){c.beginPath();c.moveTo(x+d,y+s);c.lineTo(x+d+s,y);c.stroke();}c.restore();}
+    if(st.kind==='lot'){c.setLineDash([4,4]);c.strokeStyle=col.sub;c.lineWidth=1;c.strokeRect(x+.5,y+.5,s-1,s-1);c.setLineDash([]);}
+    c.fillStyle=col.ink;c.font=`700 ${fs}px "IBM Plex Sans KR",sans-serif`;c.textAlign='left';c.textBaseline='top';c.fillText(k,x+6,y+5);
+    const sub=st.kind==='con'?`${st.phase} 공사`:st.kind==='lot'?'착공 예정':st.kind==='res'?(st.fresh?'신규 입주':'입주'):NAMES[k];
+    c.font=`400 ${fs-1}px "IBM Plex Sans KR",sans-serif`;c.fillStyle=col.sub;if(s>54)c.fillText(sub,x+6,y+7+fs);}
+  ENTRIES.map(e=>[e[0],e[1],'공사차량 진입']).forEach(([i,j,t])=>{const[x,y]=npos(nid(i,j));c.fillStyle=col.truck;c.beginPath();c.arc(x,y,rw*.7,0,7);c.fill();
+    c.font=`600 ${fs-1}px "IBM Plex Sans KR",sans-serif`;c.textAlign=i===0?'left':i===NX-1?'right':'center';c.textBaseline=j===NY-1?'top':'bottom';c.fillStyle=col.ink;c.fillText(t,x+(i===0?4:i===NX-1?-4:0),j===NY-1?y+rw:y-rw);});
+  if(state.ai)cur.poles.forEach(x=>{let mx,my;if(x<NE){const[a,b]=EDGES[x],p=npos(a),q=npos(b);mx=(p[0]+q[0])/2;my=(p[1]+q[1])/2;}else{[mx,my]=npos(x-NE);mx+=rw*1.1;my-=rw*1.1;}c.fillStyle=col.bg;c.strokeStyle=col.hot;c.lineWidth=2.5;c.beginPath();c.arc(mx,my,rw*.75,0,7);c.fill();c.stroke();c.fillStyle=col.hot;c.beginPath();c.arc(mx,my,rw*.3,0,7);c.fill();});
+  const tt=reduce?0.37:time/1000;
+  cur.tr.filter(r=>r.h===h).forEach((r,ri)=>{const n=Math.min(6,Math.ceil(r.trips/2));for(let k=0;k<n;k++){let f=(tt*.12+k/n+ri*.13)%1;f=f<.5?f*2:2-f*2;const[x,y]=along(r.path,f);const z=Math.max(5,rw*.75);c.fillStyle=col.truck;c.fillRect(x-z/2,y-z/2,z,z);}});
+  cur.pr.filter(r=>r.h===h).forEach((r,ri)=>{const n=Math.min(10,Math.ceil(r.c/4));const back=HOURS[h]>=12;for(let k=0;k<n;k++){let f=(tt*.07+k/n+ri*.071)%1;if(back)f=1-f;const[x,y]=along(r.path,f);c.fillStyle=col.kid;c.beginPath();c.arc(x+(k%3-1)*2,y+(k%2)*2-1,Math.max(2.4,rw*.28),0,7);c.fill();}});
+}
+function loop(t){draw(t);if(!reduce)requestAnimationFrame(loop);}
+function fmt(v){return v>=100?Math.round(v).toLocaleString('ko-KR'):v.toFixed(1);}
+function chart(){const s=$('chart'),Wc=s.clientWidth,Hc=s.clientHeight,m={l:40,r:12,t:12,b:28};
+  const raw=Math.max(1,...simB.hourExp,...simA.hourExp),n=HOURS.length,bw=(Wc-m.l-m.r)/n;
+  const step=raw>50?Math.ceil(raw/4/10)*10:raw>8?Math.ceil(raw/4/5)*5:Math.ceil(raw/4),max=Math.ceil(raw/step)*step;
+  const y=v=>m.t+(Hc-m.t-m.b)*(1-v/max);let out='';
+  for(let g=0;g<=max;g+=step)out+=`<line x1="${m.l}" x2="${Wc-m.r}" y1="${y(g)}" y2="${y(g)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(g)+4}" text-anchor="end" font-size="12" fill="var(--sub)">${g}</text>`;
+  HOURS.forEach((hr,i)=>{const x=m.l+i*bw,w=Math.max(3,bw*.32);
+    if(i===state.hour)out+=`<rect x="${x+1}" y="${m.t}" width="${bw-2}" height="${Hc-m.t-m.b}" fill="var(--panel)"/>`;
+    out+=`<rect x="${x+bw/2-w-1}" y="${y(simB.hourExp[i])}" width="${w}" height="${y(0)-y(simB.hourExp[i])}" fill="var(--road)"/><rect x="${x+bw/2+1}" y="${y(simA.hourExp[i])}" width="${w}" height="${y(0)-y(simA.hourExp[i])}" fill="#f27a00"/>`;
+    if(Wc>=520||i%2===0)out+=`<text x="${x+bw/2}" y="${Hc-8}" text-anchor="middle" font-size="12" fill="var(--sub)">${hr}시</text>`;});
+  s.innerHTML=out;
+  const red=simB.dayExp?Math.round((1-simA.dayExp/simB.dayExp)*100):0;
+  $('chartTitle').textContent=simB.dayExp>0?`공정 ${state.week}주차: 하루 동선 겹침이 기존 대비 ${red}% 줄어듭니다`:`공정 ${state.week}주차: 공사차량과 통학 동선이 겹치지 않습니다`;}
+function ui(){
+  $('hourV').textContent=`${String(HOURS[state.hour]).padStart(2,'0')}:00${PED_PROF[state.hour]>=PEAK_TH?' · 등하교 집중':''}`;
+  $('weekV').textContent=`${state.week}주차`;$('week').value=state.week;$('hour').value=state.hour;
+  $('mBase').setAttribute('aria-pressed',!state.ai);$('mAi').setAttribute('aria-pressed',state.ai);
+  const red=simB.dayExp?(1-simA.dayExp/simB.dayExp)*100:0;
+  $('kExp').textContent=fmt(cur.dayExp);$('kExpS').innerHTML=state.ai?`<span class="good">기존 ${fmt(simB.dayExp)} 대비 −${Math.round(red)}%</span>`:'AI 미적용';
+  $('kHot').textContent=cur.hot+'건';$('kHotS').innerHTML=state.ai?`<span class="good">기존 ${simB.hot}건</span>`:'겹침 지수 4 이상';
+  $('kDet').textContent=state.ai?`+${cur.det.toFixed(1)}분`:'0분';
+  $('kShift').textContent=state.ai?`${Math.round(cur.shiftPct)}%`:'0%';
+  $('recTitle').textContent=`AI 권고 (${HOURS[state.hour]}시)`;
+  const rs=state.ai?cur.recs[state.hour]:[];const uniq=[...new Map(rs.map(r=>[r.txt,r])).values()].slice(0,7);
+  $('recs').innerHTML=uniq.length?uniq.map(r=>`<li><span class="tag t-${r.tag}">${{time:'시간',route:'경로',kid:'통학',pole:'경고'}[r.tag]}</span><span>${r.txt}</span></li>`).join(''):`<li class="muted">${state.ai?'이 시각에는 추가 조치가 필요하지 않습니다.':'기존 방식: 공사차량과 어린이가 각자 최단 경로로 이동합니다.'}</li>`;
+  chart();apps();if(reduce)draw(0);}
+
+let appBlock=null;const accepted=new Set();
+function apps(){
+  const hb=1,list=[...new Set(simA.peds.filter(p=>p.cnt===KIDS).map(p=>p.from))];
+  if(!list.length){$('chips').innerHTML='';$('alert').className='alert ok';$('alert').innerHTML='<b>안내할 입주 블록이 없습니다</b>';$('mini').innerHTML='';$('tlist').innerHTML='';return;}
+  const risk=k=>{const p=simB.peds.find(q=>q.from===k&&q.cnt===KIDS);return elems(p.base).reduce((s,x)=>s+simB.X[hb][x],0);};
+  const plen=k=>simB.peds.find(q=>q.from===k&&q.cnt===KIDS).base.edges.length;
+  if(!list.includes(appBlock))appBlock=list.slice().sort((a,b)=>(risk(b)>0.5)-(risk(a)>0.5)||(plen(b)>=3)-(plen(a)>=3)||risk(b)-risk(a))[0];
+  $('chips').innerHTML=list.map(k=>`<button aria-pressed="${k===appBlock}" data-k="${k}">${k}</button>`).join('');
+  const p=simA.peds.find(q=>q.from===appBlock&&q.cnt===KIDS);
+  const rA=simA.pr.find(r=>r.h===hb&&r.to===p.to&&r.path.nodes[0]===p.o);const pathA=rA?rA.path:p.base;
+  const ex=elems(p.base).map(x=>[simB.X[hb][x],x]).sort((a,b)=>b[0]-a[0])[0];
+  const extra=Math.round((pathA.edges.length-p.base.edges.length)*MIN_PER_EDGE),school=NAMES[p.to],el=$('alert');
+  if(ex&&ex[0]>0.5){el.className='alert';el.innerHTML=`<b>내일 08시, ${elName(ex[1])}에 공사차량이 지나갈 예정이에요</b>`+(extra>0?`${school}까지 ${extra}분 더 걸리는 안전 경로를 추천해요.`:`평소 경로를 그대로 쓰면 돼요. 이 구간은 공사차량 반입 시간이 조정되고 스마트폴 경고가 켜져요.`);}
+  else{el.className='alert ok';el.innerHTML=`<b>내일 등굣길은 평소 경로로 안전해요</b>${school}까지 가는 길에 예정된 공사차량 통행이 없어요.`;}
+  const s=$('mini'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const m=14,c=Math.min((W-2*m)/BXN,(H-2*m)/BYN),ox=(W-c*BXN)/2,oy=(H-c*BYN)/2;
+  const P=n=>{const[i,j]=nxy(n);return[ox+i*c,oy+j*c];},pl=path=>path.nodes.map(n=>P(n).join(',')).join(' ');
+  let o='';
+  for(let by=0;by<BYN;by++)for(let bx=0;bx<BXN;bx++){const st=blockState(bkey(bx,by),state.week);const f={res:'#e3ebe2',lot:'#f4f4f2',school:'#dbe7fb',kinder:'#dbe7fb',park:'#d4ecd2',con:'#ffe9b3'}[st.kind];o+=`<rect x="${ox+bx*c+2}" y="${oy+by*c+2}" width="${c-4}" height="${c-4}" rx="2" fill="${f}"/>`;}
+  simA.tr.filter(r=>r.h===hb).forEach(r=>o+=`<polyline points="${pl(r.path)}" fill="none" stroke="#f27a00" stroke-width="3" stroke-opacity=".5"/>`);
+  o+=`<polyline points="${pl(p.base)}" fill="none" stroke="#d9302c" stroke-width="3" stroke-dasharray="5 4"/><polyline points="${pl(pathA)}" fill="none" stroke="#1764d6" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if(ex&&ex[0]>0.5){const x=ex[1];let mx,my;if(x<NE){const[a,b]=EDGES[x],q1=P(a),q2=P(b);mx=(q1[0]+q2[0])/2;my=(q1[1]+q2[1])/2;}else[mx,my]=P(x-NE);o+=`<circle cx="${mx}" cy="${my}" r="10" fill="#d9302c" fill-opacity=".2" stroke="#d9302c" stroke-width="1.5"/>`;}
+  const[hx,hy]=P(p.o),[sx,sy]=P(p.t);o+=`<circle cx="${hx}" cy="${hy}" r="6" fill="#fff" stroke="#1764d6" stroke-width="3"/><rect x="${sx-6}" y="${sy-6}" width="12" height="12" rx="2" fill="#1764d6"/>`;
+  s.innerHTML=o;
+  const bySite=new Map();[1,7,8].forEach(h=>simA.recs[h].filter(r=>r.tag==='time').forEach(r=>{const site=r.txt.split(' 반입')[0];const to=r.txt.match(/→ (\d+)시/)[1];
+    if(!bySite.has(site))bySite.set(site,{moves:[],keep:/유지/.test(r.txt)});const g=bySite.get(site);const t=`${HOURS[h]}시→${to}시`;if(!g.moves.includes(t))g.moves.push(t);}));
+  const rows=[...bySite.entries()];
+  $('tlist').innerHTML=rows.length?rows.map(([site,g])=>{const id=state.week+'|'+site,on=accepted.has(id);
+    return`<li><span><b style="font-weight:600">${site}</b> 반입 시간 조정: ${g.moves.join(', ')}<small>${g.keep?'타설 연속성 때문에 절반은 유지, 남는 차량 구간은 스마트폴 경고 강화':'옮긴 차량은 통학로를 피하는 지정 경로 사용'}</small></span><button class="acc" data-id="${id}" aria-pressed="${on}">${on?'수용함':'수용'}</button></li>`;}).join('')
+    :'<li><span>이 주차에는 조정할 반입이 없습니다.<small>공사차량 통행이 등하교 동선과 겹치지 않습니다.</small></span></li>';
+}
+$('chips').onclick=e=>{const b=e.target.closest('button');if(b){appBlock=b.dataset.k;apps();}};
+$('tlist').onclick=e=>{const b=e.target.closest('.acc');if(!b)return;const id=b.dataset.id;if(accepted.has(id))accepted.delete(id);else accepted.add(id);apps();};
+function set(p){Object.assign(state,p);if('week'in p)recompute();cur=state.ai?simA:simB;ui();}
+$('hour').oninput=e=>set({hour:+e.target.value});
+$('week').oninput=e=>set({week:+e.target.value});
+$('mBase').onclick=()=>set({ai:false});$('mAi').onclick=()=>set({ai:true});
+let timer=null;
+$('play').onclick=()=>{if(timer){clearInterval(timer);timer=null;$('play').textContent='▶ 하루 자동 재생';return;}
+  $('play').textContent='■ 멈춤';set({hour:0});timer=setInterval(()=>{if(state.hour>=HOURS.length-1){clearInterval(timer);timer=null;$('play').textContent='▶ 하루 자동 재생';return;}set({hour:state.hour+1});},1800);};
+$('reset').onclick=()=>{if(timer){clearInterval(timer);timer=null;$('play').textContent='▶ 하루 자동 재생';}set({week:6,hour:1,ai:true});};
+const ro=new ResizeObserver(()=>{resize();chart();apps();if(reduce)draw(0);});ro.observe(box);ro.observe($('chartBox'));ro.observe($('miniBox'));
+recompute();resize();ui();requestAnimationFrame(loop);
+}
+</script>
